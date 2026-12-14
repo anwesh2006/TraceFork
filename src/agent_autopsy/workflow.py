@@ -2,10 +2,12 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
+from uuid import uuid4
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
+from pydantic import BaseModel
 
 from .replay import ReplayContext, ReplayUnavailable, Tape, canonical
 from .tracing import Event, Run, instrument_node
@@ -30,12 +32,20 @@ def wrote_flag(event: Event, field: str, expected: bool) -> bool:
     return value is not None and value.value is expected
 
 
+class CheckpointSnapshot(BaseModel):
+    checkpoint_id: str
+    next_node: str
+    previous_node: str
+    values: dict
+    baseline_interventions: tuple[str, ...]
+
+
 def _fingerprint(event: Event) -> tuple:
     return (
         event.node, event.status, canonical(event.model_dump(
             mode="json", include={"reads", "writes", "changes"},
         )),
-        [(call.name, canonical(call.arguments), canonical(call.result)) for call in event.tools],
+        [(call.key, call.name, canonical(call.arguments), canonical(call.result)) for call in event.tools],
     )
 
 
@@ -54,6 +64,8 @@ class LocalWorkflow(ABC):
             raise ValueError("Faults must be distinct")
         self.faults = faults
         self._replay_from = replay_from
+        node_names = [name for name, _, _ in nodes]
+        self._predecessor = [START, *node_names][node_names.index(replay_from)]
         self._interventions = frozenset(fault.intervention for fault in self.rules.values())
 
         builder = StateGraph(state_schema, context_schema=ReplayContext)
@@ -65,6 +77,7 @@ class LocalWorkflow(ABC):
         builder.add_edge(previous, END)
         self.graph = builder.compile(checkpointer=InMemorySaver())
         self._checkpoint = None
+        self._checkpoint_id: str | None = None
         self._original: Run | None = None
         self._original_interventions: tuple[str, ...] = ()
         self._replay_start = 0
@@ -94,12 +107,44 @@ class LocalWorkflow(ABC):
             event.checkpoint_id = checkpoints[event.node]["configurable"]["checkpoint_id"]
         context.run.outcome = state["outcome"]
         self._checkpoint = checkpoints[self._replay_from]
+        self._checkpoint_id = self._checkpoint["configurable"]["checkpoint_id"]
         self._replay_start = next(
             index for index, event in enumerate(context.run.events) if event.node == self._replay_from
         )
         self._original = context.run.model_copy(deep=True)
         self._original_interventions = interventions
         return context.run
+
+    def export_checkpoint(self) -> CheckpointSnapshot:
+        if self._checkpoint is None or self._checkpoint_id is None:
+            raise ReplayUnavailable("Record a workflow before exporting a checkpoint")
+        snapshot = self.graph.get_state(self._checkpoint)
+        return CheckpointSnapshot(
+            checkpoint_id=self._checkpoint_id, next_node=self._replay_from,
+            previous_node=self._predecessor, values=snapshot.values,
+            baseline_interventions=self._original_interventions,
+        )
+
+    def restore_checkpoint(self, snapshot: CheckpointSnapshot, original: Run) -> None:
+        if snapshot.next_node != self._replay_from or snapshot.previous_node != self._predecessor:
+            raise ReplayUnavailable("Saved checkpoint does not match the installed workflow")
+        start = next(
+            (index for index, event in enumerate(original.events)
+             if event.checkpoint_id == snapshot.checkpoint_id and event.node == snapshot.next_node),
+            None,
+        )
+        if start is None:
+            raise ReplayUnavailable("Saved checkpoint could not be linked to the original trace")
+        self._validate_interventions(snapshot.baseline_interventions)
+        config = {"configurable": {"thread_id": uuid4().hex}}
+        checkpoint = self.graph.update_state(config, snapshot.values, as_node=snapshot.previous_node)
+        if self.graph.get_state(checkpoint).next != (snapshot.next_node,):
+            raise ReplayUnavailable("Restored checkpoint has an unexpected next node")
+        self._checkpoint = checkpoint
+        self._checkpoint_id = snapshot.checkpoint_id
+        self._replay_start = start
+        self._original = original.model_copy(deep=True)
+        self._original_interventions = snapshot.baseline_interventions
 
     def _validate_interventions(self, interventions: tuple[str, ...]) -> None:
         if set(interventions) - self._interventions or len(set(interventions)) != len(interventions):
@@ -117,7 +162,7 @@ class LocalWorkflow(ABC):
         )
         run = Run(
             original_run_id=original.run_id,
-            forked_from_checkpoint_id=self._checkpoint["configurable"]["checkpoint_id"],
+            forked_from_checkpoint_id=self._checkpoint_id,
         )
         context = ReplayContext(
             run=run, tape=tape, event_offset=self._replay_start,
@@ -126,7 +171,8 @@ class LocalWorkflow(ABC):
         state = self.graph.invoke(None, self._checkpoint, context=context)
         run.outcome = state["outcome"]
 
-        latest = self.graph.get_state({"configurable": {"thread_id": original.run_id}})
+        thread = self._checkpoint["configurable"]["thread_id"]
+        latest = self.graph.get_state({"configurable": {"thread_id": thread}})
         for event in reversed(run.events):
             if latest.parent_config is None:
                 raise ReplayUnavailable("Replay checkpoint lineage is incomplete")

@@ -1,0 +1,26 @@
+{
+  "id": "refunds",
+  "version": 1,
+  "title": "Refund agent",
+  "inputs": {
+    "amount": {"label": "Refund amount (₹)", "kind": "integer", "default": 8000, "min": 1, "max": 10000000},
+    "approved": {"label": "Refund approved", "kind": "boolean", "default": false}
+  },
+  "result": {"label": "refund decision", "path": ["decision"]},
+  "faults": {"lost_approval": "Approval status lost at handoff", "skipped_guard": "Approval guard skipped"},
+  "interventions": {"preserve_approval": "Preserve approval status", "enforce_approval": "Enforce approval guard"},
+  "nodes": {
+    "extract": "Extract refund request", "handoff": "Transfer approval status",
+    "refund": "Decide whether to issue refund", "validate": "Validate refund policy"
+  },
+  "objectives": [
+    {
+      "violation": "refund_without_required_approval",
+      "when": [
+        {"field": "amount", "op": "greater_than", "value": 5000},
+        {"field": "refund_issued", "op": "equals", "value": true}
+      ],
+      "require": {"field": "approved", "op": "equals", "value": true}
+    }
+  ]
+}

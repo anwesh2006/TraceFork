@@ -1,40 +1,50 @@
-from typing import Literal, Self
+from pathlib import Path
+from typing import Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .registry import InputValue, WorkflowRegistry, WorkflowSpec
 from .scheduling import SchedulingWorkflow
 from .shopping import ShoppingWorkflow
 
-WORKFLOWS = {workflow.name: workflow for workflow in (ShoppingWorkflow, SchedulingWorkflow)}
+SPEC_PATH = Path(__file__).parent / "specs"
+REGISTRY = WorkflowRegistry()
+for adapter in (ShoppingWorkflow, SchedulingWorkflow):
+    REGISTRY.register(WorkflowSpec.read(SPEC_PATH / f"{adapter.name}.json"), adapter)
+REGISTRY.load_installed()
 
 
 class DemoRequest(BaseModel):
-    workflow: Literal["shopping", "scheduling"] = "shopping"
-    budget: int | None = Field(default=None, ge=1, le=10_000_000)
-    start_after: str | None = Field(default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
-    faults: tuple[str, ...] | None = Field(default=None, max_length=4)
+    model_config = ConfigDict(extra="forbid")
+
+    workflow: str = "shopping"
+    inputs: dict[str, InputValue] = Field(default_factory=dict)
+    budget: int | None = None
+    start_after: str | None = None
+    faults: tuple[str, ...] | None = None
     max_experiments: int = Field(default=16, ge=0, le=16)
 
     @model_validator(mode="after")
     def check_workflow_options(self) -> Self:
-        if self.workflow == "shopping" and self.start_after is not None:
-            raise ValueError("start_after is only supported by the scheduling workflow")
-        if self.workflow == "scheduling" and self.budget is not None:
-            raise ValueError("budget is only supported by the shopping workflow")
+        entry = REGISTRY.get(self.workflow)
+        self.input_values()
         if self.faults is not None:
-            unknown = set(self.faults) - WORKFLOWS[self.workflow].rules.keys()
+            unknown = set(self.faults) - entry.spec.faults.keys()
             if unknown:
                 raise ValueError(f"Unknown {self.workflow} faults: {', '.join(sorted(unknown))}")
             if len(set(self.faults)) != len(self.faults):
                 raise ValueError("Faults must be distinct")
         return self
 
-    @property
-    def input_value(self) -> int | str:
-        if self.workflow == "scheduling":
-            return self.start_after or "15:00"
-        return self.budget if self.budget is not None else 60_000
+    def input_values(self) -> dict:
+        values = self.inputs.copy()
+        for key in ("budget", "start_after"):
+            value = getattr(self, key)
+            if value is not None:
+                if key in values:
+                    raise ValueError(f"Supply {key} once")
+                values[key] = value
+        return REGISTRY.get(self.workflow).input_model.model_validate(values).model_dump()
 
     def make_workflow(self):
-        adapter = WORKFLOWS[self.workflow]
-        return adapter(adapter.default_faults if self.faults is None else self.faults)
+        return REGISTRY.get(self.workflow).make(self.faults)

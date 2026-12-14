@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-autopsy"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dependency-aware failure investigation and checkpoint replay for LangGraph"
 requires-python = ">=3.11"
 dependencies = [
@@ -21,12 +21,15 @@ test = ["pytest>=8,<10", "httpx>=0.27,<1"]
 [project.scripts]
 autopsy = "agent_autopsy.cli:main"
 
+[project.entry-points."tracefork.workflows"]
+refunds = "agent_autopsy.refunds:registration"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-agent_autopsy = ["web/*.html", "web/*.css", "web/*.js"]
+agent_autopsy = ["web/*.html", "web/*.css", "web/*.js", "specs/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

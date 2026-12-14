@@ -29,6 +29,7 @@ class ToolCall(BaseModel):
     arguments: dict[str, Any]
     result: Any
     source: str
+    key: tuple[str, int, str, int] | None = None
 
 
 class Event(BaseModel):
@@ -58,6 +59,17 @@ class TraceContext:
     run: Run = field(default_factory=Run)
     pending_tools: list[ToolCall] = field(default_factory=list)
     event_offset: int = 0
+    active_node: str | None = None
+    node_invocations: dict[str, int] = field(default_factory=dict)
+    call_counts: dict[str, int] = field(default_factory=dict)
+
+    def tool_key(self, site: str) -> tuple[str, int, str, int] | None:
+        if self.active_node is None:
+            return None
+        invocation = self.node_invocations[self.active_node]
+        count = self.call_counts.get(site, 0) + 1
+        self.call_counts[site] = count
+        return self.active_node, invocation, site, count
 
 
 def instrument_node(
@@ -67,6 +79,9 @@ def instrument_node(
     def wrapped(state: dict, runtime: Runtime) -> dict:
         context: TraceContext = runtime.context
         context.pending_tools.clear()
+        context.call_counts.clear()
+        context.active_node = node
+        context.node_invocations[node] = context.node_invocations.get(node, 0) + 1
         inputs = {key: Value.read(state, key) for key in reads}
         before = deepcopy(state)
         started = perf_counter()
@@ -80,6 +95,7 @@ def instrument_node(
             error_type = type(error).__name__
             raise
         finally:
+            context.active_node = None
             writes = {key: Value.read(updates, key) for key in updates}
             changes = {}
             for key, after in writes.items():

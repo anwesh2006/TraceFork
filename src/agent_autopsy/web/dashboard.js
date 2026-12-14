@@ -1,40 +1,19 @@
 const get = (id) => document.getElementById(id);
 const label = (value) => value.replaceAll("_", " ");
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
-const fixtures = {
-  shopping: {
-    title: "Shopping agent",
-    result: "recommendation",
-    format: (outcome) => outcome?.recommendation ? money.format(outcome.recommendation.price) : "—",
-  },
-  scheduling: {
-    title: "Scheduling agent",
-    result: "meeting start",
-    format: (outcome) => outcome?.meeting_start ?? "—",
-  },
-};
+const fixtures = new Map();
 const form = get("fixture");
 const feedback = get("feedback");
 let report;
 let traces;
+let trialsByRun;
+let manualReplay;
 
-const nodes = {
-  extract: "Extract requirements",
-  search: "Search catalog",
-  handoff: "Transfer state",
-  rank: "Rank products",
-  list_slots: "List calendar slots",
-  choose_slot: "Choose meeting slot",
-  validate: "Validate outcome",
-};
-const fixes = {
-  restore_budget: "Restore budget",
-  enforce_ranking_budget: "Enforce budget in ranking",
-  correct_search_category: "Correct search category",
-  complete_ranking: "Complete ranking",
-  restore_start_time: "Restore earliest start",
-  enforce_start_time: "Enforce earliest start",
-};
+function formatResult(fixture, outcome) {
+  const result = fixture.result.path.reduce((value, key) => value?.[key], outcome);
+  if (result == null) return "—";
+  return fixture.result.format === "inr" ? money.format(result) : String(result);
+}
 
 function element(tag, content) {
   const node = document.createElement(tag);
@@ -44,11 +23,12 @@ function element(tag, content) {
 
 function showTrace(eventId) {
   const run = traces.get(get("trace-source").value);
+  const nodes = fixtures.get(report.workflow).nodes;
   const active = run.events.find((event) => event.id === eventId) ?? run.events[0];
   get("steps").replaceChildren(...run.events.map((event) => {
     const button = element("button", "");
     button.type = "button";
-    button.append(element("small", event.id.slice(-2)), document.createTextNode(nodes[event.node]));
+    button.append(element("small", event.id.slice(-2)), document.createTextNode(nodes[event.node] ?? label(event.node)));
     button.setAttribute("aria-pressed", String(event.id === active.id));
     button.addEventListener("click", () => {
       showTrace(event.id);
@@ -56,7 +36,7 @@ function showTrace(eventId) {
     });
     return button;
   }));
-  get("event-title").textContent = nodes[active.node];
+  get("event-title").textContent = nodes[active.node] ?? label(active.node);
   const edges = run === report.original ? report.dependencies.filter((edge) => edge.target === active.id) : [];
   get("event-deps").textContent = edges.length
     ? edges.map((edge) => edge.source + " → " + edge.fields.map(label).join(", ")).join(" · ")
@@ -71,28 +51,33 @@ function showTrace(eventId) {
 
 function render(data) {
   report = data;
-  const fixture = fixtures[report.workflow];
+  const fixture = fixtures.get(report.workflow);
   const correction = report.experiments.find((trial) =>
     report.supported_interventions.some((group) => JSON.stringify(group) === JSON.stringify(trial.interventions)));
   get("agent-title").textContent = fixture.title;
-  get("original-label").textContent = "Original " + fixture.result;
-  get("fixed-label").textContent = "Verified " + fixture.result;
-  get("result-column").textContent = fixture.result[0].toUpperCase() + fixture.result.slice(1);
-  get("run-id").textContent = "Run " + report.original.run_id.slice(0, 8);
+  const resultLabel = fixture.result.label;
+  get("original-label").textContent = "Original " + resultLabel;
+  get("fixed-label").textContent = "Verified " + resultLabel;
+  get("result-column").textContent = resultLabel[0].toUpperCase() + resultLabel.slice(1);
+  get("run-id").textContent = "Investigation " + report.investigation_id.slice(0, 8);
   const outcome = get("status");
   outcome.textContent = report.evidence_level + " · " + label(report.status);
   outcome.className = "badge " + (report.status === "inconclusive" ? "bad" : "good");
   get("summary").textContent = report.summary;
-  get("original").textContent = fixture.format(report.original.outcome);
-  get("fixed").textContent = fixture.format(correction?.run?.outcome);
+  get("original").textContent = formatResult(fixture, report.original.outcome);
+  get("fixed").textContent = formatResult(fixture, correction?.run?.outcome);
   get("experiments-count").textContent = report.experiments.length;
   get("download").hidden = !correction;
   traces = new Map([[report.original.run_id, report.original]]);
+  trialsByRun = new Map();
   const options = [new Option("Original", report.original.run_id)];
-  const rows = report.experiments.map((trial) => {
-    const title = trial.interventions.map((fix) => fixes[fix]).join(" + ") || "Control";
+  const trials = manualReplay ? [...report.experiments, manualReplay] : report.experiments;
+  const rows = trials.map((trial) => {
+    const intervention = trial.interventions.map((fix) => fixture.interventions[fix] ?? label(fix)).join(" + ") || "Control";
+    const title = trial === manualReplay ? "Saved replay · " + intervention : intervention;
     if (trial.run) {
       traces.set(trial.run.run_id, trial.run);
+      trialsByRun.set(trial.run.run_id, trial);
       options.push(new Option(title, trial.run.run_id));
     }
     const row = document.createElement("tr");
@@ -100,8 +85,8 @@ function render(data) {
     status.className = trial.status === "passed" ? "good" : "bad";
     row.append(
       element("td", title), status,
-      element("td", fixture.format(trial.run?.outcome)),
-      element("td", trial.detail ?? (trial.run?.outcome.violations.map(label).join(", ") || "—"))
+      element("td", formatResult(fixture, trial.run?.outcome)),
+      element("td", trial.detail ?? (trial.run?.outcome.violations?.map(label).join(", ") || "—"))
     );
     return row;
   });
@@ -139,7 +124,10 @@ async function post(path, payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error("Request failed (" + response.status + "). Check the run settings and try again.");
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === "string" ? error.detail : "Request failed (" + response.status + "). Check the run settings.");
+  }
   return response;
 }
 
@@ -148,14 +136,22 @@ async function runInvestigation() {
   button.disabled = true;
   feedback.textContent = "Investigating…";
   const workflow = get("workflow").value;
-  const submitted = {
-    workflow,
-    faults: new FormData(form).getAll("fault"),
-    ...(workflow === "shopping" ? { budget: get("budget").valueAsNumber } : { start_after: get("start-after").value }),
-  };
+  const fixture = fixtures.get(workflow);
+  const inputs = Object.fromEntries(Object.entries(fixture.inputs).map(([name, field]) => {
+    const input = get(workflow + "-" + name);
+    const value = field.kind === "boolean" ? input.checked
+      : field.kind === "integer" ? input.valueAsNumber : input.value;
+    return [name, value];
+  }));
   try {
-    const response = await post("/v1/investigations", submitted);
+    const response = await post("/v1/investigations", {
+      workflow, inputs, faults: new FormData(form).getAll("fault"),
+    });
+    manualReplay = undefined;
     render(await response.json());
+    const url = new URL(location.href);
+    url.searchParams.set("investigation", report.investigation_id);
+    history.replaceState(null, "", url);
     feedback.textContent = "Investigation complete.";
   } catch (error) {
     feedback.textContent = error.message;
@@ -170,11 +166,54 @@ form.addEventListener("submit", (event) => {
 });
 function showSettings() {
   const selected = get("workflow").value;
-  for (const workflow of Object.keys(fixtures)) {
+  for (const workflow of fixtures.keys()) {
     const settings = get(workflow + "-settings");
     settings.hidden = settings.disabled = workflow !== selected;
   }
 }
+
+function settingsFor(fixture) {
+  const settings = element("fieldset", "");
+  settings.id = fixture.id + "-settings";
+  const types = { integer: "number", time: "time", boolean: "checkbox", text: "text" };
+  for (const [name, field] of Object.entries(fixture.inputs)) {
+    const input = element("input", "");
+    input.id = fixture.id + "-" + name;
+    input.type = types[field.kind];
+    if (field.kind === "boolean") {
+      input.checked = field.default;
+      const fieldLabel = element("label", "");
+      fieldLabel.append(input, document.createTextNode(field.label));
+      settings.append(fieldLabel);
+    } else {
+      const fieldLabel = element("label", field.label);
+      fieldLabel.className = "field";
+      fieldLabel.htmlFor = input.id;
+      input.value = field.default;
+      input.required = field.kind !== "text";
+      if (field.min != null) input.min = field.min;
+      if (field.max != null) input.max = field.max;
+      settings.append(fieldLabel, input);
+    }
+  }
+  if (Object.keys(fixture.faults).length) {
+    const faults = element("fieldset", "");
+    faults.append(element("legend", "Injected faults"));
+    for (const [name, description] of Object.entries(fixture.faults)) {
+      const input = element("input", "");
+      input.type = "checkbox";
+      input.name = "fault";
+      input.value = name;
+      input.checked = fixture.default_faults.includes(name);
+      const fault = element("label", "");
+      fault.append(input, document.createTextNode(description));
+      faults.append(fault);
+    }
+    settings.append(faults);
+  }
+  return settings;
+}
+
 get("workflow").addEventListener("change", showSettings);
 get("trace-source").addEventListener("change", () => showTrace());
 get("download").addEventListener("click", async () => {
@@ -192,5 +231,60 @@ get("download").addEventListener("click", async () => {
     feedback.textContent = error.message;
   }
 });
-showSettings();
-runInvestigation();
+get("replay-saved").addEventListener("click", async (event) => {
+  const saved = report;
+  const button = event.currentTarget;
+  const selected = trialsByRun.get(get("trace-source").value);
+  button.disabled = true;
+  feedback.textContent = "Replaying saved checkpoint…";
+  try {
+    const response = await post("/v1/investigations/" + encodeURIComponent(saved.investigation_id) + "/replays",
+      { interventions: selected?.interventions ?? [] });
+    const trial = await response.json();
+    if (report !== saved) return;
+    manualReplay = trial;
+    render(saved);
+    if (trial.run) {
+      get("trace-source").value = trial.run.run_id;
+      showTrace();
+    }
+    feedback.textContent = trial.detail ?? "Saved replay complete.";
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function initialize() {
+  try {
+    const response = await fetch("/v1/workflows");
+    if (!response.ok) throw new Error("Could not load workflows.");
+    for (const fixture of await response.json()) {
+      fixtures.set(fixture.id, fixture);
+      get("workflow").append(new Option(fixture.title, fixture.id));
+      get("workflow-settings").append(settingsFor(fixture));
+    }
+    const id = new URL(location.href).searchParams.get("investigation");
+    let saved;
+    if (id) {
+      const stored = await fetch("/v1/investigations/" + encodeURIComponent(id));
+      if (stored.ok) saved = await stored.json();
+    }
+    if (saved && fixtures.has(saved.workflow)) get("workflow").value = saved.workflow;
+    get("workflow").disabled = false;
+    form.querySelector("button").disabled = false;
+    showSettings();
+    if (saved && fixtures.has(saved.workflow)) {
+      render(saved);
+    } else if (id) {
+      feedback.textContent = "Saved investigation or workflow could not be loaded.";
+    } else {
+      await runInvestigation();
+    }
+  } catch (error) {
+    feedback.textContent = error.message;
+  }
+}
+
+initialize();

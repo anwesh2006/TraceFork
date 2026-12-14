@@ -1,0 +1,16 @@
+{
+  "id": "scheduling",
+  "version": 1,
+  "title": "Scheduling agent",
+  "inputs": {"start_after": {"label": "Earliest meeting start", "kind": "time", "default": "15:00"}},
+  "result": {"label": "meeting start", "path": ["meeting_start"]},
+  "faults": {
+    "lost_start_time": "Earliest start lost at handoff",
+    "unchecked_slot": "Earliest start ignored by slot selection"
+  },
+  "interventions": {"restore_start_time": "Restore earliest start", "enforce_start_time": "Enforce earliest start"},
+  "nodes": {
+    "extract": "Extract requirements", "handoff": "Transfer state", "list_slots": "List calendar slots",
+    "choose_slot": "Choose meeting slot", "validate": "Validate outcome"
+  }
+}

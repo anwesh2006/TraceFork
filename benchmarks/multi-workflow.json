@@ -1,0 +1,223 @@
+{
+  "design": "Hand-labeled local fixtures with healthy, repairable, and infeasible requests",
+  "scenarios": 15,
+  "healthy_false_accusations": 0,
+  "correct_abstentions": 2,
+  "total_expected_abstentions": 2,
+  "exact_correction_sets": {
+    "repairable_cases": 9,
+    "trace_only": 8,
+    "with_replay": 9
+  },
+  "cases": [
+    {
+      "case": "lost_budget",
+      "workflow": "shopping",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "restore_budget"
+      ],
+      "verified_interventions": [
+        "restore_budget"
+      ],
+      "expected_interventions": [
+        "restore_budget"
+      ]
+    },
+    {
+      "case": "joint_budget",
+      "workflow": "shopping",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "enforce_ranking_budget",
+        "restore_budget"
+      ],
+      "verified_interventions": [
+        "enforce_ranking_budget",
+        "restore_budget"
+      ],
+      "expected_interventions": [
+        "enforce_ranking_budget",
+        "restore_budget"
+      ]
+    },
+    {
+      "case": "wrong_catalog",
+      "workflow": "shopping",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "correct_search_category"
+      ],
+      "verified_interventions": [
+        "correct_search_category"
+      ],
+      "expected_interventions": [
+        "correct_search_category"
+      ]
+    },
+    {
+      "case": "masked_ranking",
+      "workflow": "shopping",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "complete_ranking"
+      ],
+      "verified_interventions": [
+        "complete_ranking",
+        "enforce_ranking_budget"
+      ],
+      "expected_interventions": [
+        "complete_ranking",
+        "enforce_ranking_budget"
+      ]
+    },
+    {
+      "case": "healthy_shopping",
+      "workflow": "shopping",
+      "expected_status": "healthy",
+      "actual_status": "healthy",
+      "trace_candidates": [],
+      "verified_interventions": [],
+      "expected_interventions": []
+    },
+    {
+      "case": "no_affordable_product",
+      "workflow": "shopping",
+      "expected_status": "inconclusive",
+      "actual_status": "inconclusive",
+      "trace_candidates": [],
+      "verified_interventions": [],
+      "expected_interventions": []
+    },
+    {
+      "case": "lost_start",
+      "workflow": "scheduling",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "restore_start_time"
+      ],
+      "verified_interventions": [
+        "restore_start_time"
+      ],
+      "expected_interventions": [
+        "restore_start_time"
+      ]
+    },
+    {
+      "case": "joint_scheduling",
+      "workflow": "scheduling",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "enforce_start_time",
+        "restore_start_time"
+      ],
+      "verified_interventions": [
+        "enforce_start_time",
+        "restore_start_time"
+      ],
+      "expected_interventions": [
+        "enforce_start_time",
+        "restore_start_time"
+      ]
+    },
+    {
+      "case": "healthy_scheduling",
+      "workflow": "scheduling",
+      "expected_status": "healthy",
+      "actual_status": "healthy",
+      "trace_candidates": [],
+      "verified_interventions": [],
+      "expected_interventions": []
+    },
+    {
+      "case": "no_meeting_slot",
+      "workflow": "scheduling",
+      "expected_status": "inconclusive",
+      "actual_status": "inconclusive",
+      "trace_candidates": [
+        "enforce_start_time",
+        "restore_start_time"
+      ],
+      "verified_interventions": [],
+      "expected_interventions": []
+    },
+    {
+      "case": "lost_approval",
+      "workflow": "refunds",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "preserve_approval"
+      ],
+      "verified_interventions": [
+        "preserve_approval"
+      ],
+      "expected_interventions": [
+        "preserve_approval"
+      ]
+    },
+    {
+      "case": "skipped_guard",
+      "workflow": "refunds",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "enforce_approval"
+      ],
+      "verified_interventions": [
+        "enforce_approval"
+      ],
+      "expected_interventions": [
+        "enforce_approval"
+      ]
+    },
+    {
+      "case": "joint_refund",
+      "workflow": "refunds",
+      "expected_status": "intervention_supported",
+      "actual_status": "intervention_supported",
+      "trace_candidates": [
+        "enforce_approval",
+        "preserve_approval"
+      ],
+      "verified_interventions": [
+        "enforce_approval",
+        "preserve_approval"
+      ],
+      "expected_interventions": [
+        "enforce_approval",
+        "preserve_approval"
+      ]
+    },
+    {
+      "case": "refund_at_threshold",
+      "workflow": "refunds",
+      "expected_status": "healthy",
+      "actual_status": "healthy",
+      "trace_candidates": [
+        "enforce_approval",
+        "preserve_approval"
+      ],
+      "verified_interventions": [],
+      "expected_interventions": []
+    },
+    {
+      "case": "approved_refund",
+      "workflow": "refunds",
+      "expected_status": "healthy",
+      "actual_status": "healthy",
+      "trace_candidates": [
+        "enforce_approval",
+        "preserve_approval"
+      ],
+      "verified_interventions": [],
+      "expected_interventions": []
+    }
+  ]
+}

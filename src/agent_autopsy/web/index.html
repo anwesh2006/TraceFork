@@ -14,7 +14,7 @@
   </header>
   <main>
     <div class="title">
-      <div><p class="eyebrow">Investigation workspace</p><h1 id="agent-title">Shopping agent</h1></div>
+      <div><p class="eyebrow">Investigation workspace</p><h1 id="agent-title">Agent investigation</h1></div>
       <p class="run-id" id="run-id"></p>
     </div>
     <div class="layout">
@@ -22,31 +22,9 @@
         <h2>Configure run</h2>
         <form id="fixture">
           <label class="field" for="workflow">Agent workflow</label>
-          <select id="workflow">
-            <option value="shopping">Shopping agent</option>
-            <option value="scheduling">Scheduling agent</option>
-          </select>
-          <fieldset id="shopping-settings">
-            <label class="field" for="budget">Laptop budget (₹)</label>
-            <input id="budget" type="number" required min="1" max="10000000" value="60000">
-            <fieldset>
-              <legend>Injected faults</legend>
-              <label><input name="fault" type="checkbox" value="budget_loss" checked> Budget lost at handoff</label>
-              <label><input name="fault" type="checkbox" value="unbounded_ranking" checked> Budget ignored by ranking</label>
-              <label><input name="fault" type="checkbox" value="wrong_query"> Wrong catalog category</label>
-              <label><input name="fault" type="checkbox" value="early_stop"> Ranking stops early</label>
-            </fieldset>
-          </fieldset>
-          <fieldset id="scheduling-settings" hidden disabled>
-            <label class="field" for="start-after">Earliest meeting start</label>
-            <input id="start-after" type="time" required value="15:00">
-            <fieldset>
-              <legend>Injected faults</legend>
-              <label><input name="fault" type="checkbox" value="lost_start_time" checked> Earliest start lost at handoff</label>
-              <label><input name="fault" type="checkbox" value="unchecked_slot" checked> Earliest start ignored by slot selection</label>
-            </fieldset>
-          </fieldset>
-          <button class="primary" type="submit">Run investigation <span aria-hidden="true">→</span></button>
+          <select id="workflow" disabled></select>
+          <div id="workflow-settings"></div>
+          <button class="primary" type="submit" disabled>Run investigation <span aria-hidden="true">→</span></button>
         </form>
         <p class="feedback" id="feedback" role="status"></p>
       </aside>
@@ -61,7 +39,7 @@
           </div>
         </section>
         <section class="panel" aria-labelledby="trace-title">
-          <div class="section-heading"><h2 id="trace-title">Execution trace</h2><label class="select-label" for="trace-source">Run <select id="trace-source"></select></label></div>
+          <div class="section-heading"><h2 id="trace-title">Execution trace</h2><div class="select-label"><label for="trace-source">Run</label><select id="trace-source"></select></div></div>
           <div class="trace-layout">
             <div id="steps" class="steps" aria-label="Execution events"></div>
             <div class="inspector">
@@ -77,7 +55,13 @@
           <ul id="hypotheses" class="hypotheses"></ul>
         </section>
         <section class="panel" aria-labelledby="replay-title">
-          <div class="section-heading"><h2 id="replay-title">Replay laboratory</h2><button type="button" id="download" class="secondary" hidden>Export pytest test</button></div>
+          <div class="section-heading">
+            <h2 id="replay-title">Replay laboratory</h2>
+            <div class="replay-actions">
+              <button type="button" id="replay-saved" class="secondary">Replay from saved checkpoint</button>
+              <button type="button" id="download" class="secondary" hidden>Export pytest test</button>
+            </div>
+          </div>
           <div class="table-scroll">
             <table><thead><tr><th scope="col">Interventions</th><th scope="col">Outcome</th><th scope="col" id="result-column">Recommendation</th><th scope="col">Violations</th></tr></thead><tbody id="replay"></tbody></table>
           </div>

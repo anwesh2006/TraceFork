@@ -1,0 +1,23 @@
+{
+  "id": "shopping",
+  "version": 1,
+  "title": "Shopping agent",
+  "inputs": {"budget": {"label": "Laptop budget (₹)", "kind": "integer", "default": 60000, "min": 1, "max": 10000000}},
+  "result": {"label": "recommendation", "path": ["recommendation", "price"], "format": "inr"},
+  "faults": {
+    "budget_loss": "Budget lost at handoff",
+    "unbounded_ranking": "Budget ignored by ranking",
+    "wrong_query": "Wrong catalog category",
+    "early_stop": "Ranking stops early"
+  },
+  "interventions": {
+    "restore_budget": "Restore budget",
+    "enforce_ranking_budget": "Enforce budget in ranking",
+    "correct_search_category": "Correct search category",
+    "complete_ranking": "Complete ranking"
+  },
+  "nodes": {
+    "extract": "Extract requirements", "search": "Search catalog", "handoff": "Transfer state",
+    "rank": "Rank products", "validate": "Validate outcome"
+  }
+}

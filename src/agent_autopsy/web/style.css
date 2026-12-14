@@ -33,7 +33,7 @@ h3 { font-size: 16px; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .panel { min-width: 0; padding: 19px; border: 1px solid var(--border); border-radius: 13px; background: var(--panel); }
 .field, legend { display: block; margin: 13px 0 6px; font-weight: 600; }
-input[type="number"], input[type="time"], select { width: 100%; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+input[type="number"], input[type="time"], input[type="text"], select { width: 100%; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 fieldset { padding: 0; border: 0; margin: 0 0 17px; min-width: 0; }
 fieldset > fieldset { margin-bottom: 0; }
 fieldset label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 7px; margin-top: 8px; color: var(--muted); }
@@ -72,3 +72,5 @@ th { color: var(--muted); font-weight: 500; }
 tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 800px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 460px) { .trace-layout { grid-template-columns: minmax(0, 1fr); } .metrics strong { font-size: 17px; } .panel { padding: 13px; } }
+
+.replay-actions { display: flex; flex-wrap: wrap; gap: 8px; }

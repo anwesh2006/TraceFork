@@ -1,4 +1,4 @@
-from itertools import combinations
+from itertools import combinations, islice
 from typing import Literal, TypedDict
 from uuid import uuid4
 
@@ -84,10 +84,10 @@ def _is_minimal(candidate: tuple[str, ...], experiments: list[Experiment]) -> bo
     )
 
 
-def investigate_workflow(workflow: LocalWorkflow, input_value: int | str, max_experiments: int = 16) -> Report:
+def investigate_workflow(workflow: LocalWorkflow, input_value: int | str | dict, max_experiments: int = 16) -> Report:
     if not 0 <= max_experiments <= 16:
         raise ValueError("Experiment budget must be between 0 and 16")
-    original = workflow.record(input_value)
+    original = workflow.record(**input_value) if isinstance(input_value, dict) else workflow.record(input_value)
     dependency_graph = build_dependencies(original)
 
     def detect(state: InvestigationState) -> dict:
@@ -104,15 +104,17 @@ def investigate_workflow(workflow: LocalWorkflow, input_value: int | str, max_ex
     def candidate_sets(
         hypotheses: list[Hypothesis], experiments: list[Experiment], supported: list[tuple[str, ...]]
     ) -> list[tuple[str, ...]]:
-        candidate_ids = [candidate.intervention for candidate in hypotheses]
+        candidate_ids = list(dict.fromkeys(candidate.intervention for candidate in hypotheses))
         attempted = {frozenset(experiment.interventions) for experiment in experiments}
-        return [
+        largest = max_experiments.bit_length() - 1
+        candidates = (
             interventions
-            for size in range(len(candidate_ids) + 1)
+            for size in range(largest + 1)
             for interventions in combinations(candidate_ids, size)
             if frozenset(interventions) not in attempted
             and not any(set(passing).issubset(interventions) for passing in supported)
-        ]
+        )
+        return list(islice(candidates, max_experiments - len(experiments)))
 
     def plan(state: InvestigationState) -> dict:
         return {"pending": candidate_sets(state["hypotheses"], [], [])}
@@ -231,12 +233,18 @@ def investigate(
     return investigate_workflow(workflow, budget, max_experiments)
 
 
-def export_workflow_regression(report: Report, workflow: LocalWorkflow, input_value: int | str) -> str:
+def export_workflow_regression(report: Report, workflow: LocalWorkflow, input_value: int | str | dict) -> str:
     if not report.supported_interventions:
         raise ValueError("A supported intervention is required to export a regression test")
     adapter = type(workflow)
     invocation = f"{adapter.__name__}(faults={workflow.faults!r})"
-    assertions = "\n".join(f"    {line}" for line in workflow.regression_assertions(input_value))
+    if isinstance(input_value, dict):
+        arguments = f"**{input_value!r}"
+        checks = workflow.regression_assertions(**input_value)
+    else:
+        arguments = repr(input_value)
+        checks = workflow.regression_assertions(input_value)
+    assertions = "\n".join(f"    {line}" for line in checks)
     return f'''"""Regression test generated from TraceFork investigation {report.investigation_id}."""
 
 import pytest
@@ -247,11 +255,11 @@ from {adapter.__module__} import {adapter.__name__}
 @pytest.mark.parametrize("interventions", {report.supported_interventions!r})
 def test_{workflow.name}_regression(interventions):
     workflow = {invocation}
-    original = workflow.record({input_value!r})
+    original = workflow.record({arguments})
     assert not original.outcome["passed"]
     assert workflow.replay().outcome == original.outcome
 
-    corrected = {invocation}.record({input_value!r}, interventions=interventions)
+    corrected = {invocation}.record({arguments}, interventions=interventions)
     assert corrected.outcome["passed"], corrected.outcome["violations"]
 {assertions}
 '''

@@ -82,3 +82,62 @@ def evaluate() -> dict:
         "failures_with_a_verified_correction": repairs,
         "mean_investigation_ms": round(mean(timing), 2),
     }
+
+
+def evaluate_workflows() -> dict:
+    """Compare trace-only attribution and replay against hand-labeled fixture cases."""
+    from .demos import DemoRequest
+    from .investigation import investigate_workflow
+
+    cases = [
+        ("lost_budget", "shopping", {}, ("budget_loss",), ("restore_budget",)),
+        ("joint_budget", "shopping", {}, None, ("restore_budget", "enforce_ranking_budget")),
+        ("wrong_catalog", "shopping", {}, ("wrong_query",), ("correct_search_category",)),
+        ("masked_ranking", "shopping", {}, ("early_stop", "unbounded_ranking"),
+         ("complete_ranking", "enforce_ranking_budget")),
+        ("healthy_shopping", "shopping", {}, (), None),
+        ("no_affordable_product", "shopping", {"budget": 1}, (), ()),
+        ("lost_start", "scheduling", {}, ("lost_start_time",), ("restore_start_time",)),
+        ("joint_scheduling", "scheduling", {}, None, ("restore_start_time", "enforce_start_time")),
+        ("healthy_scheduling", "scheduling", {"start_after": "15:30"}, (), None),
+        ("no_meeting_slot", "scheduling", {"start_after": "17:00"}, None, ()),
+        ("lost_approval", "refunds", {}, ("lost_approval",), ("preserve_approval",)),
+        ("skipped_guard", "refunds", {}, ("skipped_guard",), ("enforce_approval",)),
+        ("joint_refund", "refunds", {}, None, ("preserve_approval", "enforce_approval")),
+        ("refund_at_threshold", "refunds", {"amount": 5000}, None, None),
+        ("approved_refund", "refunds", {"approved": True}, None, None),
+    ]
+    details = []
+    for name, workflow_name, inputs, faults, expected in cases:
+        request = DemoRequest(workflow=workflow_name, inputs=inputs, faults=faults)
+        workflow = request.make_workflow()
+        report = investigate_workflow(workflow, request.input_values())
+        candidates = generate_hypotheses(report.original, [event.id for event in report.original.events], workflow.rules)
+        attributed = set().union(*map(set, report.supported_interventions))
+        expected_status = (
+            "healthy" if expected is None else "intervention_supported" if expected else "inconclusive"
+        )
+        details.append({
+            "case": name, "workflow": workflow_name, "expected_status": expected_status,
+            "actual_status": report.status, "trace_candidates": sorted(candidate.intervention for candidate in candidates),
+            "verified_interventions": sorted(attributed), "expected_interventions": sorted(expected or ()),
+        })
+
+    repairable = [case for case in details if case["expected_status"] == "intervention_supported"]
+    return {
+        "design": "Hand-labeled local fixtures with healthy, repairable, and infeasible requests",
+        "scenarios": len(details),
+        "healthy_false_accusations": sum(
+            case["expected_status"] == "healthy" and case["actual_status"] != "healthy" for case in details
+        ),
+        "correct_abstentions": sum(
+            case["expected_status"] == case["actual_status"] == "inconclusive" for case in details
+        ),
+        "total_expected_abstentions": sum(case["expected_status"] == "inconclusive" for case in details),
+        "exact_correction_sets": {
+            "repairable_cases": len(repairable),
+            "trace_only": sum(case["trace_candidates"] == case["expected_interventions"] for case in repairable),
+            "with_replay": sum(case["verified_interventions"] == case["expected_interventions"] for case in repairable),
+        },
+        "cases": details,
+    }
