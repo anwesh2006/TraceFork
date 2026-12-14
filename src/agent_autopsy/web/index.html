@@ -14,21 +14,37 @@
   </header>
   <main>
     <div class="title">
-      <div><p class="eyebrow">Investigation workspace</p><h1>Shopping agent</h1></div>
+      <div><p class="eyebrow">Investigation workspace</p><h1 id="agent-title">Shopping agent</h1></div>
       <p class="run-id" id="run-id"></p>
     </div>
     <div class="layout">
       <aside class="panel controls">
         <h2>Configure run</h2>
         <form id="fixture">
-          <label class="field" for="budget">Laptop budget (₹)</label>
-          <input id="budget" type="number" required min="1" max="10000000" value="60000">
-          <fieldset>
-            <legend>Injected faults</legend>
-            <label><input name="fault" type="checkbox" value="budget_loss" checked> Budget lost at handoff</label>
-            <label><input name="fault" type="checkbox" value="unbounded_ranking" checked> Budget ignored by ranking</label>
-            <label><input name="fault" type="checkbox" value="wrong_query"> Wrong catalog category</label>
-            <label><input name="fault" type="checkbox" value="early_stop"> Ranking stops early</label>
+          <label class="field" for="workflow">Agent workflow</label>
+          <select id="workflow">
+            <option value="shopping">Shopping agent</option>
+            <option value="scheduling">Scheduling agent</option>
+          </select>
+          <fieldset id="shopping-settings">
+            <label class="field" for="budget">Laptop budget (₹)</label>
+            <input id="budget" type="number" required min="1" max="10000000" value="60000">
+            <fieldset>
+              <legend>Injected faults</legend>
+              <label><input name="fault" type="checkbox" value="budget_loss" checked> Budget lost at handoff</label>
+              <label><input name="fault" type="checkbox" value="unbounded_ranking" checked> Budget ignored by ranking</label>
+              <label><input name="fault" type="checkbox" value="wrong_query"> Wrong catalog category</label>
+              <label><input name="fault" type="checkbox" value="early_stop"> Ranking stops early</label>
+            </fieldset>
+          </fieldset>
+          <fieldset id="scheduling-settings" hidden disabled>
+            <label class="field" for="start-after">Earliest meeting start</label>
+            <input id="start-after" type="time" required value="15:00">
+            <fieldset>
+              <legend>Injected faults</legend>
+              <label><input name="fault" type="checkbox" value="lost_start_time" checked> Earliest start lost at handoff</label>
+              <label><input name="fault" type="checkbox" value="unchecked_slot" checked> Earliest start ignored by slot selection</label>
+            </fieldset>
           </fieldset>
           <button class="primary" type="submit">Run investigation <span aria-hidden="true">→</span></button>
         </form>
@@ -39,8 +55,8 @@
           <div class="section-heading"><h2 id="outcome-title">Investigation result</h2><span id="status" class="badge"></span></div>
           <p id="summary"></p>
           <div class="metrics">
-            <div><span>Original recommendation</span><strong id="original"></strong></div>
-            <div><span>Verified recommendation</span><strong id="fixed"></strong></div>
+            <div><span id="original-label">Original recommendation</span><strong id="original"></strong></div>
+            <div><span id="fixed-label">Verified recommendation</span><strong id="fixed"></strong></div>
             <div><span>Experiments</span><strong id="experiments-count"></strong></div>
           </div>
         </section>
@@ -63,7 +79,7 @@
         <section class="panel" aria-labelledby="replay-title">
           <div class="section-heading"><h2 id="replay-title">Replay laboratory</h2><button type="button" id="download" class="secondary" hidden>Export pytest test</button></div>
           <div class="table-scroll">
-            <table><thead><tr><th scope="col">Interventions</th><th scope="col">Outcome</th><th scope="col">Recommendation</th><th scope="col">Violations</th></tr></thead><tbody id="replay"></tbody></table>
+            <table><thead><tr><th scope="col">Interventions</th><th scope="col">Outcome</th><th scope="col" id="result-column">Recommendation</th><th scope="col">Violations</th></tr></thead><tbody id="replay"></tbody></table>
           </div>
         </section>
       </div>

@@ -45,7 +45,7 @@ def evaluate() -> dict:
             started = perf_counter()
             report = investigate(budget, faults)
             timing.append((perf_counter() - started) * 1000)
-            trace_candidates = generate_hypotheses(report.original, [event.id for event in report.original.events])
+            trace_candidates = generate_hypotheses(report.original, [event.id for event in report.original.events], FAULTS)
             graph_candidates = [
                 candidate for candidate in report.hypotheses
                 if candidate.evidence_run_id == report.original.run_id

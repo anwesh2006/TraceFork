@@ -1,7 +1,18 @@
 const get = (id) => document.getElementById(id);
 const label = (value) => value.replaceAll("_", " ");
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
-const formatProduct = (product) => product ? money.format(product.price) : "—";
+const fixtures = {
+  shopping: {
+    title: "Shopping agent",
+    result: "recommendation",
+    format: (outcome) => outcome?.recommendation ? money.format(outcome.recommendation.price) : "—",
+  },
+  scheduling: {
+    title: "Scheduling agent",
+    result: "meeting start",
+    format: (outcome) => outcome?.meeting_start ?? "—",
+  },
+};
 const form = get("fixture");
 const feedback = get("feedback");
 let report;
@@ -12,6 +23,8 @@ const nodes = {
   search: "Search catalog",
   handoff: "Transfer state",
   rank: "Rank products",
+  list_slots: "List calendar slots",
+  choose_slot: "Choose meeting slot",
   validate: "Validate outcome",
 };
 const fixes = {
@@ -19,6 +32,8 @@ const fixes = {
   enforce_ranking_budget: "Enforce budget in ranking",
   correct_search_category: "Correct search category",
   complete_ranking: "Complete ranking",
+  restore_start_time: "Restore earliest start",
+  enforce_start_time: "Enforce earliest start",
 };
 
 function element(tag, content) {
@@ -56,15 +71,20 @@ function showTrace(eventId) {
 
 function render(data) {
   report = data;
+  const fixture = fixtures[report.workflow];
   const correction = report.experiments.find((trial) =>
     report.supported_interventions.some((group) => JSON.stringify(group) === JSON.stringify(trial.interventions)));
+  get("agent-title").textContent = fixture.title;
+  get("original-label").textContent = "Original " + fixture.result;
+  get("fixed-label").textContent = "Verified " + fixture.result;
+  get("result-column").textContent = fixture.result[0].toUpperCase() + fixture.result.slice(1);
   get("run-id").textContent = "Run " + report.original.run_id.slice(0, 8);
   const outcome = get("status");
   outcome.textContent = report.evidence_level + " · " + label(report.status);
   outcome.className = "badge " + (report.status === "inconclusive" ? "bad" : "good");
   get("summary").textContent = report.summary;
-  get("original").textContent = formatProduct(report.original.outcome.recommendation);
-  get("fixed").textContent = formatProduct(correction?.run?.outcome.recommendation);
+  get("original").textContent = fixture.format(report.original.outcome);
+  get("fixed").textContent = fixture.format(correction?.run?.outcome);
   get("experiments-count").textContent = report.experiments.length;
   get("download").hidden = !correction;
   traces = new Map([[report.original.run_id, report.original]]);
@@ -80,7 +100,7 @@ function render(data) {
     status.className = trial.status === "passed" ? "good" : "bad";
     row.append(
       element("td", title), status,
-      element("td", formatProduct(trial.run?.outcome.recommendation)),
+      element("td", fixture.format(trial.run?.outcome)),
       element("td", trial.detail ?? (trial.run?.outcome.violations.map(label).join(", ") || "—"))
     );
     return row;
@@ -127,7 +147,12 @@ async function runInvestigation() {
   const button = form.querySelector("button");
   button.disabled = true;
   feedback.textContent = "Investigating…";
-  const submitted = { budget: get("budget").valueAsNumber, faults: new FormData(form).getAll("fault") };
+  const workflow = get("workflow").value;
+  const submitted = {
+    workflow,
+    faults: new FormData(form).getAll("fault"),
+    ...(workflow === "shopping" ? { budget: get("budget").valueAsNumber } : { start_after: get("start-after").value }),
+  };
   try {
     const response = await post("/v1/investigations", submitted);
     render(await response.json());
@@ -143,19 +168,29 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   runInvestigation();
 });
+function showSettings() {
+  const selected = get("workflow").value;
+  for (const workflow of Object.keys(fixtures)) {
+    const settings = get(workflow + "-settings");
+    settings.hidden = settings.disabled = workflow !== selected;
+  }
+}
+get("workflow").addEventListener("change", showSettings);
 get("trace-source").addEventListener("change", () => showTrace());
 get("download").addEventListener("click", async () => {
   try {
-    const response = await fetch("/v1/investigations/" + encodeURIComponent(report.investigation_id) + "/regression");
+    const { investigation_id: id, workflow } = report;
+    const response = await fetch("/v1/investigations/" + encodeURIComponent(id) + "/regression");
     if (!response.ok) throw new Error("Regression export failed (" + response.status + ").");
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = "test_shopping_regression.py";
+    link.download = "test_" + workflow + "_regression.py";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     feedback.textContent = error.message;
   }
 });
+showSettings();
 runInvestigation();

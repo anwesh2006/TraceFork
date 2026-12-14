@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from .dependencies import backward_slice, build_dependencies
 from .replay import ReplayUnavailable
-from .shopping import DEMO_FAULTS, FAULTS, ShoppingWorkflow
-from .tracing import Event, Run
+from .tracing import Run
+from .workflow import Fault, LocalWorkflow
 
 
 class Hypothesis(BaseModel):
@@ -35,6 +35,7 @@ class Edge(BaseModel):
 
 class Report(BaseModel):
     investigation_id: str
+    workflow: str = "shopping"
     status: Literal["healthy", "intervention_supported", "inconclusive"]
     evidence_level: Literal["E1", "E2", "E3"]
     summary: str
@@ -58,21 +59,7 @@ class InvestigationState(TypedDict, total=False):
     report: Report
 
 
-def _observed(fault_name: str, event: Event) -> bool:
-    if fault_name == "budget_loss":
-        change = event.changes.get("budget")
-        return change is not None and change.before.value is not None and change.after.value is None
-    if fault_name == "wrong_query":
-        return any(call.arguments.get("category") != event.reads["category"].value for call in event.tools)
-    if fault_name == "unbounded_ranking":
-        ranking = event.writes.get("ranking_enforced")
-        return ranking is not None and ranking.value is False
-
-    terminated = event.writes.get("terminated_early")
-    return terminated is not None and terminated.value is True
-
-
-def generate_hypotheses(run: Run, upstream_steps: list[str]) -> list[Hypothesis]:
+def generate_hypotheses(run: Run, upstream_steps: list[str], rules: dict[str, Fault]) -> list[Hypothesis]:
     proximity = {step: index + 1 for index, step in enumerate(upstream_steps)}
     candidates = [
         Hypothesis(
@@ -80,8 +67,8 @@ def generate_hypotheses(run: Run, upstream_steps: list[str]) -> list[Hypothesis]
             observation=fault.explanation, priority=proximity[event.id], evidence_run_id=run.run_id
         )
         for event in run.events if event.id in proximity
-        for name, fault in FAULTS.items()
-        if event.node == fault.node and _observed(name, event)
+        for fault in rules.values()
+        if event.node == fault.node and fault.observed(event)
     ]
     return sorted(candidates, key=lambda candidate: -candidate.priority)
 
@@ -97,13 +84,10 @@ def _is_minimal(candidate: tuple[str, ...], experiments: list[Experiment]) -> bo
     )
 
 
-def investigate(
-    budget: int = 60000, faults: tuple[str, ...] = DEMO_FAULTS, max_experiments: int = 16
-) -> Report:
+def investigate_workflow(workflow: LocalWorkflow, input_value: int | str, max_experiments: int = 16) -> Report:
     if not 0 <= max_experiments <= 16:
         raise ValueError("Experiment budget must be between 0 and 16")
-    workflow = ShoppingWorkflow(faults)
-    original = workflow.record(budget)
+    original = workflow.record(input_value)
     dependency_graph = build_dependencies(original)
 
     def detect(state: InvestigationState) -> dict:
@@ -115,7 +99,7 @@ def investigate(
         return {"upstream_steps": backward_slice(dependency_graph, state["failure_step"])}
 
     def hypothesise(state: InvestigationState) -> dict:
-        return {"hypotheses": generate_hypotheses(original, state["upstream_steps"])}
+        return {"hypotheses": generate_hypotheses(original, state["upstream_steps"], workflow.rules)}
 
     def candidate_sets(
         hypotheses: list[Hypothesis], experiments: list[Experiment], supported: list[tuple[str, ...]]
@@ -150,15 +134,22 @@ def investigate(
         hypotheses = state["hypotheses"]
         if latest.status == "failed" and latest.interventions and latest.run is not None:
             # A failed alternative can expose a downstream fault masked in the original run.
-            full_replay = latest.run.model_copy(update={"events": [original.events[0], *latest.run.events]})
+            start = next(
+                index for index, event in enumerate(original.events)
+                if event.checkpoint_id == latest.run.forked_from_checkpoint_id
+            )
+            prefix = original.events[:start]
+            full_replay = latest.run.model_copy(update={"events": [*prefix, *latest.run.events]})
             graph = build_dependencies(full_replay)
             upstream = backward_slice(graph, full_replay.events[-1].id)
             known = {hypothesis.intervention for hypothesis in hypotheses}
-            hypotheses = [
-                *hypotheses,
-                *(candidate for candidate in generate_hypotheses(full_replay, upstream)
-                  if candidate.intervention not in known),
-            ]
+            prefix_ids = {event.id for event in prefix}
+            for candidate in generate_hypotheses(full_replay, upstream, workflow.rules):
+                if candidate.intervention not in known:
+                    if candidate.event_id in prefix_ids:
+                        candidate.evidence_run_id = original.run_id
+                    hypotheses = [*hypotheses, candidate]
+                    known.add(candidate.intervention)
 
         supported = [
             experiment.interventions for experiment in experiments
@@ -197,7 +188,7 @@ def investigate(
                 "inconclusive", "E1", "The recorded failure has no matching control replay in this investigation.",
             )
         return {"report": Report(
-            investigation_id=uuid4().hex,
+            investigation_id=uuid4().hex, workflow=workflow.name,
             status=status, evidence_level=level, summary=summary, original=original,
             dependencies=[
                 Edge(source=source, target=target, fields=data["fields"])
@@ -230,27 +221,44 @@ def investigate(
     return result["report"]
 
 
-def export_regression(report: Report, budget: int, faults: tuple[str, ...]) -> str:
+def investigate(
+    budget: int = 60000, faults: tuple[str, ...] | None = None, max_experiments: int = 16
+) -> Report:
+    """Run the original shopping demo through the shared investigator."""
+    from .shopping import ShoppingWorkflow
+
+    workflow = ShoppingWorkflow(ShoppingWorkflow.default_faults if faults is None else faults)
+    return investigate_workflow(workflow, budget, max_experiments)
+
+
+def export_workflow_regression(report: Report, workflow: LocalWorkflow, input_value: int | str) -> str:
     if not report.supported_interventions:
         raise ValueError("A supported intervention is required to export a regression test")
+    adapter = type(workflow)
+    invocation = f"{adapter.__name__}(faults={workflow.faults!r})"
+    assertions = "\n".join(f"    {line}" for line in workflow.regression_assertions(input_value))
     return f'''"""Regression test generated from TraceFork investigation {report.investigation_id}."""
 
 import pytest
 
-from agent_autopsy.shopping import ShoppingWorkflow
+from {adapter.__module__} import {adapter.__name__}
 
 
 @pytest.mark.parametrize("interventions", {report.supported_interventions!r})
-def test_shopping_regression(interventions):
-    workflow = ShoppingWorkflow(faults={faults!r})
-    original = workflow.record(budget={budget!r})
+def test_{workflow.name}_regression(interventions):
+    workflow = {invocation}
+    original = workflow.record({input_value!r})
     assert not original.outcome["passed"]
     assert workflow.replay().outcome == original.outcome
 
-    corrected = ShoppingWorkflow(faults={faults!r}).record(budget={budget!r}, interventions=interventions)
+    corrected = {invocation}.record({input_value!r}, interventions=interventions)
     assert corrected.outcome["passed"], corrected.outcome["violations"]
-    recommendation = corrected.outcome["recommendation"]
-    assert recommendation is not None
-    assert recommendation["category"] == "laptop"
-    assert recommendation["price"] <= {budget!r}
+{assertions}
 '''
+
+
+def export_regression(report: Report, budget: int, faults: tuple[str, ...]) -> str:
+    """Export a regression for the original shopping demo."""
+    from .shopping import ShoppingWorkflow
+
+    return export_workflow_regression(report, ShoppingWorkflow(faults), budget)
