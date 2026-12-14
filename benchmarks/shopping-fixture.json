@@ -1,0 +1,32 @@
+{
+  "design": "All subsets of four injected faults across eight feasible laptop budgets, with fresh-run oracle trials",
+  "scenarios": 128,
+  "healthy": 11,
+  "failed": 117,
+  "exact_cause_set_accuracy_on_failed_cases": {
+    "validator_only": {
+      "correct": 0,
+      "total": 117,
+      "rate": 0
+    },
+    "trace_rules": {
+      "correct": 82,
+      "total": 117,
+      "rate": 0.7008547008547008
+    },
+    "dependency_rules": {
+      "correct": 82,
+      "total": 117,
+      "rate": 0.7008547008547008
+    },
+    "dependency_rules_and_replay": {
+      "correct": 117,
+      "total": 117,
+      "rate": 1
+    }
+  },
+  "healthy_false_accusations": 0,
+  "reproduced_failures": 117,
+  "failures_with_a_verified_correction": 117,
+  "mean_investigation_ms": 42.7
+}
